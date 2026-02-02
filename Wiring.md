@@ -8,7 +8,7 @@
 - CS -> IO 5
 - DC -> IO 2
 - RST -> IO 4
-- BL -> IO 0
+- BL -> IO 33
 
 ### Joystick
 - GND -> GND
