@@ -12,9 +12,9 @@
 
 ### Joystick
 - GND -> GND
-- +5V -> VCC
-- VRx -> IO 34
-- VRy -> IO 35
+- VCC (3.3V) -> VCC  # Power with 3.3V to match ESP32 ADC range (avoids clipping, max resolution)
+- VRx -> IO 34      # Add 0.1µF decoupling capacitor to GND for noise reduction (saves CPU filtering)
+- VRy -> IO 35      # Add 0.1µF decoupling capacitor to GND for noise reduction (saves CPU filtering)
 - SW -> IO 32
 
 
