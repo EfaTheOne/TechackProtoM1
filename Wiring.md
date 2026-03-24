@@ -12,7 +12,7 @@
 
 ### Joystick
 - GND -> GND
-- +5V -> VCC
+- VCC -> VCC
 - VRx -> IO 34
 - VRy -> IO 35
 - SW -> IO 32
