@@ -1,0 +1,52 @@
+## 2026-03-27 - Single-Cycle Bit Extraction and Macro Safety
+**Learning:**
+- On the ESP32's Xtensa architecture, extracting a bit using a mask (e.g., `reg & (1 << pin)`) requires multiple instructions if the result needs normalization to a boolean 0 or 1. Using a bit-shift followed by an AND with 1 (e.g., `(reg >> pin) & 1`) is optimized by the compiler into a single `EXTUI` (Extract Unsigned Immediate) instruction, providing "free" normalization.
+- Macros that evaluate arguments multiple times (e.g., `pin < 32 ? ... pin ... : ... pin ...`) are unsafe when passed expressions with side effects (like `p++`). Statement expressions (`__extension__ ({ ... })`) allow creating safe macros by capturing the argument in a local variable exactly once.
+
+**Action:**
+- Use `(reg >> pin) & 1` for single-bit GPIO input polling to leverage hardware bit extraction and automatic normalization.
+- Wrap complex macros in statement expressions to ensure argument safety and prevent side-effect bugs in performance-critical code.
+
+## 2026-03-28 - 32-bit Batching and SPI Pipelining
+**Learning:**
+- Processing two 16-bit pixels in a single 32-bit word (batching) reduces memory overhead and allows the CPU to use 32-bit registers for bitwise operations like byte swapping (`LCD_SWAP32`). This is significantly faster than sequential 16-bit processing.
+- SPI throughput is often limited by the CPU waiting for the hardware to finish. "Pipelining" the transfer—waiting for the previous transfer to complete *after* preparing the next data—allows the CPU to perform computation (like swapping and fetching) while the hardware is busy transmitting, overlapping I/O with processing.
+- Reordering operations to perform computation (e.g., `LCD_SWAP16`) *before* asserting Chip Select (CS) minimizes the time the SPI bus is held active, reducing bus-contention and improving efficiency in multi-slave environments.
+
+**Action:**
+- Use `LCD_SWAP32` and `uint32_t` pointers to process pixels in pairs for large frame-buffer updates.
+- Implement SPI loops that overlap the next data preparation with the current hardware transfer.
+- Always perform data transformation/swapping before calling `LCD_START_DATA()` to keep SPI transactions as short as possible.
+
+## 2026-03-29 - Hardware State Management and Alignment Safety
+**Learning:**
+- 32-bit batching on ESP32 SPI hardware is not automatic; the `SPI_MOSI_DLEN_REG` must be updated to reflect the transaction bit length (e.g., 31 for 32-bit, 15 for 16-bit). Failure to do so results in incorrect data transmission.
+- Casting `uint16_t*` to `uint32_t*` is unsafe on Xtensa/ESP32 if the pointer is not 4-byte aligned, leading to `StoreProhibited`/`LoadProhibited` exceptions. Checking `(uintptr_t)pixels & 0x03` and handling the leading unaligned pixel ensures safety.
+- The `LCD_SWAP32` macro for RGB565 must swap bytes *within* each 16-bit half to maintain pixel order while correcting endianness. `((v << 8) & 0xFF00FF00UL) | ((v >> 8) & 0x00FF00FFUL)` is an efficient way to achieve this.
+
+**Action:**
+- Always set SPI bit length registers before starting a transfer if the width changes.
+- Implement alignment checks when performing wide-register (32-bit) memory loads from narrow-type (16-bit) buffers.
+- Use masking and shifting for multi-pixel byte swapping to ensure correctness and performance.
+
+## 2026-03-30 - SPI Burst Writes and Transaction Batching
+**Learning:**
+- Standard SPI drivers often send data in small chunks (e.g., 8 or 16 bits), which incurs high transaction overhead due to repeated register setup and polling for completion.
+- The ESP32 SPI controller has a 64-byte hardware buffer (16 x 32-bit registers). Utilizing this buffer to perform "burst writes" (up to 512 bits at once) significantly reduces the number of transactions and polling cycles.
+- For a 240x320 RGB565 display, 32-pixel burst writes (512 bits) reduce the status-check polling frequency by 16x compared to 2-pixel (32-bit) batching, and by 32x compared to single-pixel (16-bit) writes.
+
+**Action:**
+- Leverage the full SPI hardware buffer (`SPI_W0_REG` to `SPI_W15_REG`) for bulk data transfers like frame buffer updates.
+- Always update `SPI_MOSI_DLEN_REG` to match the burst size (e.g., 511 for 512 bits).
+- Maintain a fallback loop for smaller chunks and trailing pixels to handle arbitrary data sizes efficiently.
+
+## 2026-04-01 - Tail Burst and Loop Unrolling
+**Learning:**
+- Handling the remainder of a large data transfer in small transactions (e.g., 16-bit or 32-bit increments) incurs high setup and polling overhead. A "Tail Burst" that fills the SPI hardware buffer with all remaining data (up to 64 bytes) and executes a single transaction significantly reduces this overhead.
+- In high-frequency drivers, loop overhead (counter increments, comparisons, and branches) can become a bottleneck when the loop body is very small (e.g., a single register write). Manual loop unrolling for fixed-size bursts (like the 16 SPI data registers) eliminates this overhead.
+- Combining multiple logical blocks (like handling 32-bit pairs and odd trailing pixels) into a single hardware transaction requires dynamic bit-length calculation: `(pixels * 16) - 1`.
+
+**Action:**
+- Replace sequential small transactions with a single Tail Burst for remaining data buffers.
+- Unroll register-filling loops for SPI hardware buffers in performance-critical paths.
+- Calculate and set dynamic SPI transaction lengths for tail bursts to maximize throughput.
