@@ -10,11 +10,9 @@
 - RST -> IO 4
 - BL -> IO 33
 
-### Joystick
+### Joystick (⚡ Optimized)
 - GND -> GND
-- +5V -> VCC
-- VRx -> IO 34
-- VRy -> IO 35
+- +5V -> 3.3V (⚡ Optimized: Matches ESP32 ADC range, prevents clipping)
+- VRx -> IO 34 (⚡ Optimized: With 0.1µF capacitor to GND for hardware noise filtering)
+- VRy -> IO 35 (⚡ Optimized: With 0.1µF capacitor to GND for hardware noise filtering)
 - SW -> IO 32
-
-
